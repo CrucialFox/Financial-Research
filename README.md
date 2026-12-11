@@ -46,17 +46,66 @@ fact-checked and nothing is advice.
 3. Open your new bot in Telegram and press **Start**, then run `python -m app.newsbot setup`. This
    saves your chat id to `.env` and sends a test message.
 4. Try it: `python -m app.newsbot preview` prints the digest; `python -m app.newsbot send` sends it.
-5. Schedule it with either option:
-   - **GitHub Actions** (works with your computer off): add the secrets with
-     `gh secret set TELEGRAM_BOT_TOKEN` and `gh secret set TELEGRAM_CHAT_ID`.
-     `.github/workflows/news-digest.yml` has no schedule of its own, because GitHub started scheduled
-     runs hours late. Instead, a free cron-job.org job sends `POST` to
-     `https://api.github.com/repos/<owner>/<repo>/actions/workflows/news-digest.yml/dispatches`
-     with body `{"ref":"main"}` and a fine-grained token (this repo only, Actions: read and write)
-     at the time you want.
-   - **Windows Task Scheduler** (needs your computer on): `scripts\schedule_news_windows.ps1 -Time 08:00`.
+5. Schedule it. The setup in use is **cron-job.org triggering GitHub Actions** (below), which works
+   with your computer off. The alternative is **Windows Task Scheduler**
+   (`scripts\schedule_news_windows.ps1 -Time 08:00`), which needs your computer on and signed in.
 
 Each digest is also saved as JSON in `data/news/` (git-ignored), with every article and source status.
+
+### How the daily send is scheduled: cron-job.org, not GitHub's scheduler
+The digest is sent at **08:00 Singapore time (UTC+8)** every day. The workflow
+`.github/workflows/news-digest.yml` does the work: it builds the digest and sends it to Telegram. But
+it deliberately has **no `schedule:` (cron) trigger**. It runs only when something calls GitHub's
+`workflow_dispatch` API, and a free external service, **cron-job.org**, makes that call at exactly 08:00.
+
+**Why not GitHub's built-in schedule?** GitHub queues scheduled workflows on free accounts and can
+start them very late. With `schedule:` set to 08:00 Singapore time, the 17 runs from 24 Nov to
+10 Dec 2026 started **3½ to 18 hours late** (for example at 14:42, 19:26 and 01:58 the next day).
+GitHub can also skip scheduled runs, and it disables them after 60 days without repository activity.
+A `workflow_dispatch` call starts within seconds, and the message arrives within about 5 minutes.
+
+```
+cron-job.org (08:00 Asia/Singapore)
+   └─ POST GitHub API: workflow_dispatch
+        └─ GitHub Actions runs news-digest.yml
+             └─ python -m app.newsbot send  ─►  Telegram
+```
+
+**Setup, done once:**
+1. **Repository secrets** (Settings → Secrets and variables → Actions): `TELEGRAM_BOT_TOKEN` and
+   `TELEGRAM_CHAT_ID`. The workflow reads them; they never appear in the code.
+2. **A fine-grained GitHub token** for cron-job.org (github.com/settings/personal-access-tokens/new):
+   - Repository access: only this repository.
+   - Permissions: **Actions: Read and write**. Metadata (read-only) is added automatically.
+   - Nothing else. This token can start or view this repo's workflows and cannot read or change code.
+3. **A cron-job.org job:**
+
+   | Setting | Value |
+   |---|---|
+   | URL | `https://api.github.com/repositories/<repo id>/actions/workflows/news-digest.yml/dispatches` |
+   | Schedule | Every day at 08:00, time zone **Asia/Singapore** |
+   | Method | `POST` |
+   | Header `Authorization` | `Bearer <the fine-grained token>` |
+   | Header `Accept` | `application/vnd.github+json` |
+   | Header `X-GitHub-Api-Version` | `2022-11-28` |
+   | Header `Content-Type` | `application/json` |
+   | Body | `{"ref":"main"}` |
+
+   The URL uses the repository's **numeric id** rather than `repos/<owner>/<name>`. The name-based URL
+   answers with a `307` redirect after a rename, and cron-job.org does not follow redirects. The id
+   never changes. Find it with `gh api repos/<owner>/<name> --jq .id`, or click "Update job URL"
+   when cron-job.org reports the redirect.
+4. **Test** with cron-job.org's *Test run*. **204** means GitHub accepted it. A new "Daily economic
+   news" run then appears under the Actions tab, and the digest reaches Telegram within minutes.
+
+**Running it day to day:**
+- **Change the time:** edit the job's schedule on cron-job.org. No code change is needed.
+- **Pause:** disable the cron-job.org job.
+- **Send one now:** *Test run* on cron-job.org, or **Actions → Daily economic news → Run workflow**.
+- **Token expiry:** when the fine-grained token expires, cron-job.org shows **401** and sends stop.
+  Create a new token the same way and replace the `Authorization` header value.
+- **Other errors:** `403`/`404` usually mean the token lacks Actions permission or covers a
+  different repo. If cron-job.org shows 204 but nothing arrives, open the run's log in the Actions tab.
 
 ## What it does
 **Stocks.** For each ticker: technicals (SMA50/200, RSI, MACD, ATR, volume, volatility, relative
