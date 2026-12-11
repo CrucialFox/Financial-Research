@@ -2,13 +2,13 @@
 # Needs two repository secrets: TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID
 #   gh secret set TELEGRAM_BOT_TOKEN      (paste the token when prompted)
 #   gh secret set TELEGRAM_CHAT_ID --body <your chat id>
-# GitHub runs scheduled jobs in UTC and may start them a few minutes late under load.
+# Triggered daily at 08:00 Singapore time by an external cron-job.org job that calls GitHub's
+# workflow_dispatch API. GitHub's own `schedule:` trigger was removed: on this repo it started
+# runs 3-18 hours late.
 name: Daily economic news
 
 on:
-  schedule:
-    - cron: "0 23 * * *"     # 00:00 UTC = 08:00 in Singapore (UTC+8)
-  workflow_dispatch: {}      # "Run workflow" button for a manual send
+  workflow_dispatch: {}      # started by cron-job.org, or the "Run workflow" button
 
 permissions:
   contents: read

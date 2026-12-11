@@ -49,7 +49,11 @@ fact-checked and nothing is advice.
 5. Schedule it with either option:
    - **GitHub Actions** (works with your computer off): add the secrets with
      `gh secret set TELEGRAM_BOT_TOKEN` and `gh secret set TELEGRAM_CHAT_ID`.
-     `.github/workflows/news-digest.yml` runs daily at 00:00 UTC (08:00 Singapore).
+     `.github/workflows/news-digest.yml` has no schedule of its own, because GitHub started scheduled
+     runs hours late. Instead, a free cron-job.org job sends `POST` to
+     `https://api.github.com/repos/<owner>/<repo>/actions/workflows/news-digest.yml/dispatches`
+     with body `{"ref":"main"}` and a fine-grained token (this repo only, Actions: read and write)
+     at the time you want.
    - **Windows Task Scheduler** (needs your computer on): `scripts\schedule_news_windows.ps1 -Time 08:00`.
 
 Each digest is also saved as JSON in `data/news/` (git-ignored), with every article and source status.
